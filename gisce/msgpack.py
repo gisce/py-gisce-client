@@ -1,10 +1,15 @@
 from __future__ import absolute_import
+import logging
+
 from .base import RequestsClient, PositionArgumentsModel
 try:
     import msgpack
     MSGPACK_AVAILABLE = True
 except ImportError:
     MSGPACK_AVAILABLE = False
+
+
+logger = logging.getLogger(__name__)
 
 
 class MsgPackProtocol(object):
@@ -106,3 +111,86 @@ class MsgPackClient(RequestsClient):
 
     def report_get(self, report_id):
         return self.report_service.report_get(report_id)
+
+
+class MsgPackWstModel(MsgPackModel):
+    def _call(self, method, *args, **kwargs):
+        tid = self.api.tid
+        if tid is not None:
+            return self.api.sync.execute(tid, self._name, method, *args)
+        return super(MsgPackWstModel, self)._call(method, *args, **kwargs)
+
+
+class MsgPackTransactionCloseError(RuntimeError):
+    """Closing a transaction failed after the server acknowledged its commit."""
+
+    def __init__(self, tid, close_error):
+        super(MsgPackTransactionCloseError, self).__init__(
+            'Closing the transaction failed after the server acknowledged its commit'
+        )
+        self.tid = tid
+        self.close_error = close_error
+
+
+class MsgPackClientWst(MsgPackClient):
+    model_class = MsgPackWstModel
+
+    def __init__(self, url, database, token=None, user=None, password=None,
+                 content_type='json', verify=None):
+        super(MsgPackClientWst, self).__init__(
+            url, database, token, user, password, content_type, verify
+        )
+        self.tid = None
+        self.sync = self.service('ws_transaction')
+
+    def __enter__(self):
+        self.begin()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        tid = self.tid
+        committed = False
+        try:
+            if exc_type is None:
+                self.commit()
+                committed = True
+            else:
+                try:
+                    self.rollback()
+                except Exception:
+                    logger.exception('Failed to roll back webservice transaction %s', tid)
+        finally:
+            try:
+                self.close()
+            except Exception as error:
+                if committed:
+                    raise MsgPackTransactionCloseError(tid, error)
+                logger.exception('Failed to close webservice transaction %s', tid)
+
+    def begin(self):
+        if self.tid is not None:
+            raise RuntimeError('A transaction is already active')
+        tid = self.sync.begin()
+        if not tid:
+            raise RuntimeError('The server did not return a transaction ID')
+        self.tid = tid
+
+    def _transaction_id(self):
+        if self.tid is None:
+            raise RuntimeError('No active transaction')
+        return self.tid
+
+    def commit(self):
+        return self.sync.commit(self._transaction_id())
+
+    def rollback(self):
+        return self.sync.rollback(self._transaction_id())
+
+    def close(self):
+        try:
+            if self.tid is not None:
+                result = self.sync.close_connection(self.tid)
+                self.tid = None
+                return result
+        finally:
+            super(MsgPackClientWst, self).close()

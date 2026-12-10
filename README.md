@@ -28,6 +28,35 @@ databases = c.db.list()
 report_id = c.report('account.invoice', [1])
 ```
 
+### Webservice transactions with MsgPack
+
+The ERP must expose `ws_transaction` through its MsgPack API. On deployments
+where the service stores transactions in memory, route every request in a
+transaction to the same ERP worker.
+
+```python
+from gisce import connect
+
+with connect('http+msgpack-wst://localhost:8068', database='test',
+             user='admin', password='admin') as client:
+    users = client.model('res.users')
+    users.write([1], {'name': 'New name'})
+    updated = users.read([1], ['name'])
+```
+
+The context manager commits on success, rolls back if the block raises, and
+attempts to close the transaction in both cases. If the block or commit raises,
+the original exception propagates and any rollback or close errors are logged.
+If the server acknowledges the commit and closing fails, the context manager
+raises `gisce.MsgPackTransactionCloseError` with the transaction ID (`tid`) and
+the underlying error (`close_error`). The writes are already committed. If the
+client still has a `tid`, call `close()` to retry closing the transaction.
+
+You can also instantiate `MsgPackClientWst` directly and call `begin()`,
+`commit()` or `rollback()`, and then `close()`. Model calls use the active
+transaction until it is closed. Pass `content_type='msgpack'` and install
+`msgpack` to encode transaction requests in binary format.
+
 ## Using XML-RPC API interface
 ```python
 from gisce import XmlRpcClient as Client
@@ -79,6 +108,7 @@ users_obj = c.model('res.users')
 Where allowed protocols are:
  - http[s]+restapi
  - http[s]+msgpack
+ - http[s]+msgpack-wst (MsgPack with server transactions)
  - http[s]+xmlrpc
  - http[s]+xmlrpc-wst (XML-RPC with server transactions)
 

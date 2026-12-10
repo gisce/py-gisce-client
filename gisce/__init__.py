@@ -15,13 +15,14 @@ else:
 
 
 from .restapi import RestApiClient
-from .msgpack import MsgPackClient
+from .msgpack import MsgPackClient, MsgPackClientWst, MsgPackTransactionCloseError
 from .xmlrpc import XmlRpcClient
 from .xmlprc_wst import XmlRpcClientWst
 
 PROTOCOL_MAP = {
     'restapi': RestApiClient,
     'msgpack': MsgPackClient,
+    'msgpack-wst': MsgPackClientWst,
     'xmlrpc': XmlRpcClient,
     'xmlrpc-wst': XmlRpcClientWst,
 }
