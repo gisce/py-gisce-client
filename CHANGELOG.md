@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v1.1.0 (2026-12-10)
+
+### Bug Fixes
+
+- Preserve MsgPack transaction outcomes on close failure
+  ([`53e1053`](https://github.com/gisce/py-gisce-client/commit/53e10537a8ea5296d48ea63fa1114ae57a46b6cc))
+
+### Features
+
+- Add webservice transactions for MsgPack
+  ([`89e9475`](https://github.com/gisce/py-gisce-client/commit/89e9475ef7dcdef59d08139f4885fbf76e5079a9))
+
+
 ## v1.0.1 (2026-11-11)
 
 ### Bug Fixes
