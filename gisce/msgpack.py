@@ -106,3 +106,64 @@ class MsgPackClient(RequestsClient):
 
     def report_get(self, report_id):
         return self.report_service.report_get(report_id)
+
+
+class MsgPackWstModel(MsgPackModel):
+    def _call(self, method, *args, **kwargs):
+        tid = self.api.tid
+        if tid is not None:
+            return self.api.sync.execute(tid, self._name, method, *args)
+        return super(MsgPackWstModel, self)._call(method, *args, **kwargs)
+
+
+class MsgPackClientWst(MsgPackClient):
+    model_class = MsgPackWstModel
+
+    def __init__(self, url, database, token=None, user=None, password=None,
+                 content_type='json', verify=None):
+        super(MsgPackClientWst, self).__init__(
+            url, database, token, user, password, content_type, verify
+        )
+        self.tid = None
+        self.sync = self.service('ws_transaction')
+
+    def __enter__(self):
+        self.begin()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            if exc_type is None:
+                self.commit()
+            else:
+                self.rollback()
+        finally:
+            self.close()
+
+    def begin(self):
+        if self.tid is not None:
+            raise RuntimeError('A transaction is already active')
+        tid = self.sync.begin()
+        if not tid:
+            raise RuntimeError('The server did not return a transaction ID')
+        self.tid = tid
+
+    def _transaction_id(self):
+        if self.tid is None:
+            raise RuntimeError('No active transaction')
+        return self.tid
+
+    def commit(self):
+        return self.sync.commit(self._transaction_id())
+
+    def rollback(self):
+        return self.sync.rollback(self._transaction_id())
+
+    def close(self):
+        try:
+            if self.tid is not None:
+                result = self.sync.close_connection(self.tid)
+                self.tid = None
+                return result
+        finally:
+            super(MsgPackClientWst, self).close()
