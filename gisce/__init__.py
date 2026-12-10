@@ -15,7 +15,7 @@ else:
 
 
 from .restapi import RestApiClient
-from .msgpack import MsgPackClient, MsgPackClientWst
+from .msgpack import MsgPackClient, MsgPackClientWst, MsgPackTransactionCloseError
 from .xmlrpc import XmlRpcClient
 from .xmlprc_wst import XmlRpcClientWst
 

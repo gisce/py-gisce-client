@@ -5,7 +5,7 @@ import json
 import pytest
 import responses
 
-from gisce import MsgPackClientWst, connect
+from gisce import MsgPackClientWst, MsgPackTransactionCloseError, connect
 
 
 URL = 'http://localhost:8068'
@@ -79,33 +79,73 @@ def test_model_calls_follow_the_active_transaction(content_type):
     ]
 
 
-@pytest.mark.parametrize('failure', ['write', 'commit'])
+@pytest.mark.parametrize('failures', [
+    ('write',),
+    ('commit',),
+    ('write', 'close_connection'),
+    ('commit', 'close_connection'),
+    ('write', 'rollback', 'close_connection'),
+])
 @responses.activate
-def test_transaction_closes_after_an_rpc_error(failure):
+def test_transaction_cleanup_preserves_the_primary_rpc_error(failures, caplog):
     responses.add(responses.POST, URL + '/object', json=['res.users'])
     transaction_url = URL + '/ws_transaction'
     responses.add(responses.POST, transaction_url, json=TID)
     responses.add(responses.POST, transaction_url, json={'name': {'type': 'char'}})
 
-    error = {'json': {'exception': 'RPC failed'}, 'status': 210}
-    success = {'json': True}
-    responses.add(responses.POST, transaction_url,
-                  **(error if failure == 'write' else success))
-    responses.add(responses.POST, transaction_url,
-                  **(error if failure == 'commit' else success))
-    responses.add(responses.POST, transaction_url, json=False)
+    primary = failures[0]
+    finish = 'rollback' if primary == 'write' else 'commit'
+    for operation in ('write', finish, 'close_connection'):
+        if operation in failures:
+            responses.add(responses.POST, transaction_url, status=210,
+                          json={'exception': '{} failed'.format(operation)})
+        else:
+            responses.add(responses.POST, transaction_url, json=True)
 
     client = MsgPackClientWst(URL, database='db', token='secret')
-    with pytest.raises(Exception, match='RPC failed'):
+    with pytest.raises(Exception, match='^{} failed$'.format(primary)):
         with client:
             client.model('res.users').write([1], {'name': 'New name'})
 
-    assert client.tid is None
-    finish = 'rollback' if failure == 'write' else 'commit'
+    if 'close_connection' in failures:
+        assert client.tid == TID
+        assert 'close_connection failed' in caplog.text
+    else:
+        assert client.tid is None
+    if 'rollback' in failures:
+        assert 'rollback failed' in caplog.text
     assert [decode_json(call.request.body) for call in responses.calls[1:]] == [
         ['begin'] + AUTH,
         ['execute'] + AUTH + [TID, 'res.users', 'fields_get'],
         ['execute'] + AUTH + [TID, 'res.users', 'write', [1], {'name': 'New name'}],
         [finish] + AUTH + [TID],
+        ['close_connection'] + AUTH + [TID],
+    ]
+
+
+@responses.activate
+def test_close_failure_after_commit_reports_the_acknowledged_commit():
+    responses.add(responses.POST, URL + '/object', json=['res.users'])
+    transaction_url = URL + '/ws_transaction'
+    responses.add(responses.POST, transaction_url, json=TID)
+    responses.add(responses.POST, transaction_url, json={'name': {'type': 'char'}})
+    responses.add(responses.POST, transaction_url, json=True)
+    responses.add(responses.POST, transaction_url, json=False)
+    responses.add(responses.POST, transaction_url, status=210,
+                  json={'exception': 'close_connection failed'})
+    responses.add(responses.POST, transaction_url, json=False)
+
+    client = MsgPackClientWst(URL, database='db', token='secret')
+    with pytest.raises(MsgPackTransactionCloseError, match='acknowledged its commit') as raised:
+        with client:
+            client.model('res.users').write([1], {'name': 'New name'})
+
+    assert raised.value.tid == client.tid == TID
+    assert str(raised.value.close_error) == 'close_connection failed'
+    client.close()
+    assert client.tid is None
+    assert [decode_json(call.request.body) for call in responses.calls[4:]] == [
+        ['commit'] + AUTH + [TID],
+        ['close_connection'] + AUTH + [TID],
         ['close_connection'] + AUTH + [TID],
     ]

@@ -1,10 +1,15 @@
 from __future__ import absolute_import
+import logging
+
 from .base import RequestsClient, PositionArgumentsModel
 try:
     import msgpack
     MSGPACK_AVAILABLE = True
 except ImportError:
     MSGPACK_AVAILABLE = False
+
+
+logger = logging.getLogger(__name__)
 
 
 class MsgPackProtocol(object):
@@ -116,6 +121,17 @@ class MsgPackWstModel(MsgPackModel):
         return super(MsgPackWstModel, self)._call(method, *args, **kwargs)
 
 
+class MsgPackTransactionCloseError(RuntimeError):
+    """Closing a transaction failed after the server acknowledged its commit."""
+
+    def __init__(self, tid, close_error):
+        super(MsgPackTransactionCloseError, self).__init__(
+            'Closing the transaction failed after the server acknowledged its commit'
+        )
+        self.tid = tid
+        self.close_error = close_error
+
+
 class MsgPackClientWst(MsgPackClient):
     model_class = MsgPackWstModel
 
@@ -132,13 +148,24 @@ class MsgPackClientWst(MsgPackClient):
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        tid = self.tid
+        committed = False
         try:
             if exc_type is None:
                 self.commit()
+                committed = True
             else:
-                self.rollback()
+                try:
+                    self.rollback()
+                except Exception:
+                    logger.exception('Failed to roll back webservice transaction %s', tid)
         finally:
-            self.close()
+            try:
+                self.close()
+            except Exception as error:
+                if committed:
+                    raise MsgPackTransactionCloseError(tid, error)
+                logger.exception('Failed to close webservice transaction %s', tid)
 
     def begin(self):
         if self.tid is not None:

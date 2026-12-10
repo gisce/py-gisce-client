@@ -45,10 +45,17 @@ with connect('http+msgpack-wst://localhost:8068', database='test',
 ```
 
 The context manager commits on success, rolls back if the block raises, and
-closes the transaction. You can also instantiate `MsgPackClientWst` directly
-and call `begin()`, `commit()` or `rollback()`, and then `close()`. Model calls
-use the active transaction until it is closed. Pass `content_type='msgpack'`
-and install `msgpack` to encode transaction requests in binary format.
+attempts to close the transaction in both cases. If the block or commit raises,
+the original exception propagates and any rollback or close errors are logged.
+If the server acknowledges the commit and closing fails, the context manager
+raises `gisce.MsgPackTransactionCloseError` with the transaction ID (`tid`) and
+the underlying error (`close_error`). The writes are already committed. If the
+client still has a `tid`, call `close()` to retry closing the transaction.
+
+You can also instantiate `MsgPackClientWst` directly and call `begin()`,
+`commit()` or `rollback()`, and then `close()`. Model calls use the active
+transaction until it is closed. Pass `content_type='msgpack'` and install
+`msgpack` to encode transaction requests in binary format.
 
 ## Using XML-RPC API interface
 ```python
