@@ -64,9 +64,15 @@ class MsgPackProtocol(object):
             response.raise_for_status()
             raise
 
-        # A proxy can rewrite the HTTP status while forwarding the RPC error.
+        # A proxy can rewrite the status, and successful results can contain
+        # an error field. Recognize the complete ERP fault envelope.
         error = result.get('error') if isinstance(result, dict) else None
-        if isinstance(error, dict) and error.get('type') == 'rpc_error':
+        if (
+            isinstance(error, dict)
+            and error.get('type') == 'rpc_error'
+            and isinstance(result.get('exception'), string_types)
+            and isinstance(result.get('traceback'), string_types)
+        ):
             code = error.get('code')
             message = error.get('message')
             if (isinstance(code, integer_types) and 400 <= code < 600

@@ -41,6 +41,7 @@ def test_wst_rpc_error_uses_original_code_and_message(status, erp_response):
     reply('ws_transaction', {'name': {'type': 'char'}})
     reply('ws_transaction', {
         'exception': 'ERP diagnostic with request ID',
+        'traceback': 'ERP traceback',
         'error': {'type': 'rpc_error', 'code': 403, 'message': message},
     }, status=status)
     reply('ws_transaction', False)
@@ -91,6 +92,27 @@ def test_proxy_errors_keep_the_http_status(body_type, erp_response):
     assert raised.value.response.status_code == 502
 
 
+@pytest.mark.parametrize('diagnostics', [
+    {},
+    {'exception': 'Application data'},
+    {'traceback': 'Application data'},
+    {'exception': False, 'traceback': 'Application data'},
+    {'exception': 'Application data', 'traceback': False},
+])
+@responses.activate
+def test_incomplete_rpc_error_envelope_is_returned_on_success(diagnostics, erp_response):
+    content_type, reply = erp_response
+    result = dict(diagnostics, error={
+        'type': 'rpc_error', 'code': 403, 'message': 'Domain data',
+    })
+    reply('object', [])
+    reply('report', result)
+
+    client = MsgPackClient(URL, 'db', token='test', content_type=content_type)
+
+    assert client.report('account.invoice', [1]) == result
+
+
 @pytest.mark.parametrize('error', [
     {'code': 403, 'message': 'Application data'},
     {'type': 'rpc_error', 'code': 302, 'message': 'Invalid code'},
@@ -100,9 +122,10 @@ def test_proxy_errors_keep_the_http_status(body_type, erp_response):
 @responses.activate
 def test_only_valid_rpc_error_metadata_overrides_success(error, erp_response):
     content_type, reply = erp_response
+    result = {'exception': 'ERP diagnostic', 'traceback': 'ERP traceback', 'error': error}
     reply('object', [])
-    reply('report', {'error': error})
+    reply('report', result)
 
     client = MsgPackClient(URL, 'db', token='test', content_type=content_type)
 
-    assert client.report('account.invoice', [1]) == {'error': error}
+    assert client.report('account.invoice', [1]) == result
