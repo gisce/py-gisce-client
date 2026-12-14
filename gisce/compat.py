@@ -6,10 +6,14 @@ if PY2:
     from xmlrpclib import ServerProxy, Transport, SafeTransport
     import httplib
     import __builtin__ as builtins
+    integer_types = (int, long)
+    string_types = (basestring,)
 else:
     from xmlrpc.client import ServerProxy, Transport, SafeTransport
     import http.client as httplib
     import builtins
+    integer_types = (int,)
+    string_types = (str,)
 
 
 def is_interactive():

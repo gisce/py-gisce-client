@@ -28,6 +28,10 @@ databases = c.db.list()
 report_id = c.report('account.invoice', [1])
 ```
 
+Structured ERP errors raise `gisce.MsgPackRPCError` with the original `code`
+and `message`. The client reads them from the RPC response body so they remain
+available when a proxy rewrites the HTTP status.
+
 ### Webservice transactions with MsgPack
 
 The ERP must expose `ws_transaction` through its MsgPack API. On deployments

@@ -1,7 +1,8 @@
 from __future__ import absolute_import
 import logging
 
-from .base import RequestsClient, PositionArgumentsModel
+from .base import ApiException, RequestsClient, PositionArgumentsModel
+from .compat import PY2, integer_types, string_types
 try:
     import msgpack
     MSGPACK_AVAILABLE = True
@@ -10,6 +11,20 @@ except ImportError:
 
 
 logger = logging.getLogger(__name__)
+
+
+class MsgPackRPCError(ApiException):
+    """An RPC error with a code and a public message supplied by the ERP."""
+
+    def __init__(self, code, message):
+        super(MsgPackRPCError, self).__init__(message)
+        self.code = code
+        self.message = message
+
+    def __str__(self):
+        if PY2 and not isinstance(self.message, str):
+            return self.message.encode('utf-8')
+        return super(MsgPackRPCError, self).__str__()
 
 
 class MsgPackProtocol(object):
@@ -32,19 +47,44 @@ class MsgPackProtocol(object):
                 self.api.password,
             ])
         payload.extend(args)
-        if self.api.content_type == 'application/json':
+        is_json = self.api.content_type == 'application/json'
+        if is_json:
             response = self.api.post(self.endpoint, json=payload)
-            result = response.json()
         else:
             response = self.api.post(
                 self.endpoint, data=msgpack.packb(payload),
                 headers={'Content-Type': self.api.content_type}
             )
-            result = msgpack.unpackb(response.content, raw=False)
-        if response.status_code != 200:
-            raise Exception(result['exception'])
-        else:
+        try:
+            if is_json:
+                result = response.json()
+            else:
+                result = msgpack.unpackb(response.content, raw=False)
+        except ValueError:
+            response.raise_for_status()
+            raise
+
+        # A proxy can rewrite the status, and successful results can contain
+        # an error field. Recognize the complete ERP fault envelope.
+        error = result.get('error') if isinstance(result, dict) else None
+        if (
+            isinstance(error, dict)
+            and error.get('type') == 'rpc_error'
+            and isinstance(result.get('exception'), string_types)
+            and isinstance(result.get('traceback'), string_types)
+        ):
+            code = error.get('code')
+            message = error.get('message')
+            if (isinstance(code, integer_types) and 400 <= code < 600
+                    and isinstance(message, string_types)):
+                raise MsgPackRPCError(code, message)
+
+        if response.status_code == 200:
             return result
+        if isinstance(result, dict) and 'exception' in result:
+            raise Exception(result['exception'])
+        response.raise_for_status()
+        raise ApiException('Unexpected HTTP status {}'.format(response.status_code))
 
 
 class MsgPackModel(PositionArgumentsModel):
