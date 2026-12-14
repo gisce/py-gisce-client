@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v1.2.0 (2026-12-14)
+
+### Bug Fixes
+
+- Require the complete MsgPack RPC error envelope
+  ([`67598dc`](https://github.com/gisce/py-gisce-client/commit/67598dc616437f02d16916ba9a0b69ff522c11b0))
+
+### Features
+
+- Expose structured MsgPack RPC errors
+  ([`3e7c7cb`](https://github.com/gisce/py-gisce-client/commit/3e7c7cb659ef2d8a9927d844049000a8fe4d2e87))
+
+
 ## v1.1.0 (2026-12-10)
 
 ### Bug Fixes
