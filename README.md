@@ -42,6 +42,10 @@ partner = c.model('res.partner').browse(1, context={'lang': 'fr_FR'})
 print(partner.name)
 ```
 
+Each call to `browse` takes a deep copy of the supplied context. The records
+and their related records use that snapshot for lazy field reads. If you
+change the context, call `browse` again to get records with a fresh cache.
+
 ### Webservice transactions with MsgPack
 
 The ERP must expose `ws_transaction` through its MsgPack API. On deployments

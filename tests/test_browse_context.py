@@ -9,7 +9,7 @@ class BrowseModel(PositionArgumentsModel):
         self.api.calls.append((self._name, args))
         ids, fields, context, _load = args
         values = {
-            'name': 'French' if context == {'lang': 'fr_FR'} else 'Default',
+            'name': 'French' if (context or {}).get('lang') == 'fr_FR' else 'Default',
             'parent_id': [2, 'Parent'],
             'child_ids': [3],
         }
@@ -54,3 +54,28 @@ def test_browse_without_context_preserves_default_and_isolates_cache(client):
     assert model.browse(1, context={'lang': 'fr_FR'}).name == 'French'
     assert model.browse(1).name == 'Default'
     assert client.calls[-1][1][2] is None
+
+
+@pytest.mark.parametrize('ids', [1, [1], (1,)])
+def test_browse_snapshots_mutable_context(client, ids):
+    model = client.model('res.partner')
+    context = {'lang': 'fr_FR', 'allowed_company_ids': [1]}
+    record = model.browse(ids, context=context)
+    if isinstance(ids, (list, tuple)):
+        record, = record
+
+    assert record.name == 'French'
+    parent = record.parent_id
+    context['lang'] = 'en_US'
+    context['allowed_company_ids'].append(2)
+
+    assert record.name == 'French'
+    assert parent.name == 'French'
+    assert record.child_ids[0].name == 'French'
+    assert all(args[2] == {'lang': 'fr_FR', 'allowed_company_ids': [1]}
+               for _, args in client.calls)
+
+    assert model.browse(1, context=context).name == 'Default'
+    assert client.calls[-1][1][2] == {
+        'lang': 'en_US', 'allowed_company_ids': [1, 2],
+    }

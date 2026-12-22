@@ -1,5 +1,6 @@
 import requests
 import uuid
+from copy import deepcopy
 from . import __version__
 
 USER_AGENT = "PyGisceClient/Python"
@@ -122,6 +123,8 @@ class Model(object):
         return wrapper
 
     def browse(self, ids, context=None):
+        if context is not None:
+            context = deepcopy(context)
         if isinstance(ids, (tuple, list)):
             return [BrowseRecord(self, x, context=context) for x in ids]
         else:
@@ -174,11 +177,13 @@ class BrowseRecord(object):
             definition = self._model.cache_fields[item]
             if 'relation' in definition:
                 obj = self._model.api.model(definition['relation'])
+                # Related records reuse the snapshot made by Model.browse.
                 if definition['type'] == 'many2one':
                     if result:
-                        result = obj.browse(result[0], **kwargs)
+                        result = BrowseRecord(obj, result[0], context=self._context)
                 elif definition['type'].endswith('2many'):
-                    result = [obj.browse(x, **kwargs) for x in result]
+                    result = [BrowseRecord(obj, x, context=self._context)
+                              for x in result]
             self._values[item] = result
         return self._values.get(item)
 
