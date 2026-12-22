@@ -32,6 +32,16 @@ Structured ERP errors raise `gisce.MsgPackRPCError` with the original `code`
 and `message`. The client reads them from the RPC response body so they remain
 available when a proxy rewrites the HTTP status.
 
+### Browsing records with context
+
+Pass an ERP context to `browse` to affect lazy field reads, including reads
+on related records. For example, to read a translated name in French:
+
+```python
+partner = c.model('res.partner').browse(1, context={'lang': 'fr_FR'})
+print(partner.name)
+```
+
 ### Webservice transactions with MsgPack
 
 The ERP must expose `ws_transaction` through its MsgPack API. On deployments

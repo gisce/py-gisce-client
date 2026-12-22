@@ -121,11 +121,11 @@ class Model(object):
             return self._call(item, *args, **kwargs)
         return wrapper
 
-    def browse(self, ids):
+    def browse(self, ids, context=None):
         if isinstance(ids, (tuple, list)):
-            return [BrowseRecord(self, x) for x in ids]
+            return [BrowseRecord(self, x, context=context) for x in ids]
         else:
-            return BrowseRecord(self, ids)
+            return BrowseRecord(self, ids, context=context)
 
     def __repr__(self):
         return '<{} {}>'.format(self.camelcase, self.api.url)
@@ -156,8 +156,9 @@ class PositionArgumentsModel(Model):
 
 
 class BrowseRecord(object):
-    def __init__(self, model, res_id):
+    def __init__(self, model, res_id, context=None):
         self._model = model
+        self._context = context
         self.id = res_id
         self._values = {}
 
@@ -168,15 +169,16 @@ class BrowseRecord(object):
                 return getattr(self._model, item)(*args, **kwargs)
             return wrapper
         elif item not in self._values:
-            result = self.read([item])[0][item]
+            kwargs = {} if self._context is None else {'context': self._context}
+            result = self._model.read([self.id], [item], **kwargs)[0][item]
             definition = self._model.cache_fields[item]
             if 'relation' in definition:
                 obj = self._model.api.model(definition['relation'])
                 if definition['type'] == 'many2one':
                     if result:
-                        result = obj.browse(result[0])
+                        result = obj.browse(result[0], **kwargs)
                 elif definition['type'].endswith('2many'):
-                    result = [obj.browse(x) for x in result]
+                    result = [obj.browse(x, **kwargs) for x in result]
             self._values[item] = result
         return self._values.get(item)
 
