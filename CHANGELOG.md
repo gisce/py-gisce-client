@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v1.2.1 (2026-12-23)
+
+### Bug Fixes
+
+- Preserve ERP context on browse field reads
+  ([`580b94c`](https://github.com/gisce/py-gisce-client/commit/580b94c839e0ee50771ce4abe853dfc0823e6df0))
+
+- Snapshot ERP context when browsing records
+  ([`f7068de`](https://github.com/gisce/py-gisce-client/commit/f7068debf6dc2bf53ed20764a2cfeb20a52f3606))
+
+
 ## v1.2.0 (2026-12-14)
 
 ### Bug Fixes
